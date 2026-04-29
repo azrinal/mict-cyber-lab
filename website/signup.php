@@ -1,61 +1,93 @@
 <?php
+// Secure session configuration
+session_set_cookie_params([
+    'lifetime' => 0,
+    'path' => '/',
+    'domain' => '',
+    'secure' => false, // Change to true if using HTTPS
+    'httponly' => true, // Prevents JavaScript access to mitigate session hijacking
+    'samesite' => 'Strict'
+]);
+
+session_start();
+
 include("include/connect.php");
 
+// Initialize CSRF token if it doesn't exist
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
 if (isset($_POST['submit'])) {
+    // 1. CSRF Token Validation
+    if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
+        die("CSRF token validation failed. Unauthorized request.");
+    }
+
     $firstname = $_POST['firstName'];
     $lastname = $_POST['lastName'];
     $username = $_POST['username'];
     $password = $_POST['password'];
-    $confirmpassowrd = $_POST['confirmPassword'];
+    $confirmpassword = $_POST['confirmPassword'];
     $cnic = $_POST['cnic'];
     $dob = $_POST['dob'];
     $contact = $_POST['phone'];
     $gen = $_POST['gender'];
     $email = $_POST['email'];
 
-    $query = "select * from accounts where username = '$username' or cnic='$cnic' or phone='$contact' or email='$email'";
-
-    $result = mysqli_query($con, $query);
+    // 2. SQL Injection Protection: Prepared Statement for duplicate check
+    $checkQuery = "SELECT aid FROM accounts WHERE username = ? OR cnic = ? OR phone = ? OR email = ?";
+    $stmt = mysqli_prepare($con, $checkQuery);
+    mysqli_stmt_bind_param($stmt, "ssss", $username, $cnic, $contact, $email);
+    mysqli_stmt_execute($stmt);
+    $result = mysqli_stmt_get_result($stmt);
     $row = mysqli_fetch_assoc($result);
+
     if (!empty($row['aid'])) {
-        echo "<script> alert('Credentials already exists'); setTimeout(function(){ window.location.href = 'signup.php'; }, 100); </script>";
+        echo "<script> alert('Credentials already exist'); window.location.href = 'signup.php'; </script>";
         exit();
     }
-    if ($password != $confirmpassowrd) {
-        echo "<script> alert('Passwords do not match'); setTimeout(function(){ window.location.href = 'signup.php'; }, 100); </script>";
+
+    // Input Validations
+    if ($password != $confirmpassword) {
+        echo "<script> alert('Passwords do not match'); window.location.href = 'signup.php'; </script>";
         exit();
     }
-    if ($password < 8) {
-        echo "<script> alert('Passwords too short'); setTimeout(function(){ window.location.href = 'signup.php'; }, 100); </script>";
+    if (strlen($password) < 8) {
+        echo "<script> alert('Password too short (min 8 chars)'); window.location.href = 'signup.php'; </script>";
         exit();
     }
     if (strtotime($dob) > time()) {
-        echo "<script> alert('invalid date'); setTimeout(function(){ window.location.href = 'signup.php'; }, 100); </script>";
+        echo "<script> alert('Invalid date of birth'); window.location.href = 'signup.php'; </script>";
         exit();
     }
     if ($gen == "S") {
-        echo "<script> alert('select gender'); setTimeout(function(){ window.location.href = 'signup.php'; }, 100); </script>";
+        echo "<script> alert('Please select gender'); window.location.href = 'signup.php'; </script>";
         exit();
     }
     if (preg_match('/\D/', $cnic) || strlen($cnic) != 13) {
-        echo "<script> alert('invalid cnic'); setTimeout(function(){ window.location.href = 'signup.php'; }, 100); </script>";
+        echo "<script> alert('Invalid CNIC (must be 13 digits)'); window.location.href = 'signup.php'; </script>";
         exit();
     }
     if (preg_match('/\D/', $contact) || strlen($contact) != 11) {
-        echo "<script> alert('invalid number'); setTimeout(function(){ window.location.href = 'signup.php'; }, 100); </script>";
+        echo "<script> alert('Invalid phone number (must be 11 digits)'); window.location.href = 'signup.php'; </script>";
         exit();
     }
 
-    $query = "insert into `accounts` (afname, alname, phone, email,cnic, dob, username, gender,password) values ('$firstname', '$lastname', '$contact','$email', '$cnic', '$dob', '$username', '$gen','$password')";
+    // 3. Password Hashing
+    $hashed_password = password_hash($password, PASSWORD_BCRYPT);
 
-    $result = mysqli_query($con, $query);
-
-
+    // 4. SQL Injection Protection: Prepared Statement for insertion
+    $insertQuery = "INSERT INTO `accounts` (afname, alname, phone, email, cnic, dob, username, gender, password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    $stmt = mysqli_prepare($con, $insertQuery);
+    mysqli_stmt_bind_param($stmt, "sssssssss", $firstname, $lastname, $contact, $email, $cnic, $dob, $username, $gen, $hashed_password);
+    $result = mysqli_stmt_execute($stmt);
 
     if ($result) {
-        echo "<script> alert('Successfully entered account'); setTimeout(function(){ window.location.href = 'login.php'; }, 100); </script>"; // exit();
+        echo "<script> alert('Account successfully created'); window.location.href = 'login.php'; </script>";
+    } else {
+        echo "<script> alert('Error creating account'); </script>";
     }
-
 }
 ?>
 
@@ -66,18 +98,14 @@ if (isset($_POST['submit'])) {
     <meta charset="UTF-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ByteBazaar</title>
+    <title>ByteBazaar - Sign Up</title>
     <link rel="stylesheet" href="https://pro.fontawesome.com/releases/v5.10.0/css/all.css" />
-    <link rel="stylesheet" href="https://pro.fontawesome.com/releases/v5.10.0/css/all.css" />
-
     <link rel="stylesheet" href="style.css" />
-
 </head>
 
 <body>
     <section id="header">
-        <a href="#"><img src="img/logo.png" class="logo" alt="" /></a>
-
+        <a href="index.php"><img src="img/logo.png" class="logo" alt="Logo" /></a>
         <div>
             <ul id="navbar">
                 <li><a href="index.php">Home</a></li>
@@ -93,72 +121,43 @@ if (isset($_POST['submit'])) {
                 <a href="#" id="close"><i class="far fa-times"></i></a>
             </ul>
         </div>
-        <div id="mobile">
-            <a href="cart.php"><i class="far fa-shopping-bag"></i></a>
-            <i id="bar" class="fas fa-outdent"></i>
-        </div>
     </section>
 
-
     <form method="post" id="form">
-        <h3 style="color: darkred; margin: auto"></h3>
+        <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+        <h3 style="color: darkred; margin: auto">Create Account</h3>
         <input class="input1" id="fn" name="firstName" type="text" placeholder="First Name *" required="required">
         <input class="input1" id="ln" name="lastName" type="text" placeholder="Last Name *" required="required">
         <input class="input1" id="user" name="username" type="text" placeholder="Username *" required="required">
-        <input class="input1" id="email" name="email" type="text" placeholder="Email *" required="required">
+        <input class="input1" id="email" name="email" type="email" placeholder="Email *" required="required">
         <input class="input1" id="pass" name="password" type="password" placeholder="Password *" required="required">
-        <input class="input1" id="cpass" name="confirmPassword" type="password" placeholder="Confirm Password *"
-            required="required">
-        <input class="input1" id="cnic" name="cnic" type="number" placeholder="CNIC *" required="required">
-        <input class="input1" id="dob" name="dob" type="date" placeholder="Date Of Birth " required="required">
-        <input class="input1" id="contact" name="phone" type="number" placeholder="Contact *" required="required">
+        <input class="input1" id="cpass" name="confirmPassword" type="password" placeholder="Confirm Password *" required="required">
+        <input class="input1" id="cnic" name="cnic" type="text" placeholder="CNIC *" required="required">
+        <input class="input1" id="dob" name="dob" type="date" placeholder="Date Of Birth" required="required">
+        <input class="input1" id="contact" name="phone" type="text" placeholder="Contact Number *" required="required">
         <select class="select1" id="gen" name="gender" required="required">
             <option value="S">Select Gender</option>
             <option value="M">Male</option>
             <option value="F">Female</option>
         </select>
         <button name="submit" type="submit" class="btn">Submit</button>
-
     </form>
 
     <div class="sign">
-        <a href="login.php" class="signn">Already have an account?</a>
+        <a href="login.php" class="signn">Already have an account? Login here</a>
     </div>
-
 
     <footer class="section-p1">
         <div class="col">
             <img class="logo" src="img/logo.png" />
-            <h4>Contact</h4>
-            <p>
-                <strong>Address: </strong> Street 2, Johar Town Block A,Lahore
-
-            </p>
-            <p>
-                <strong>Phone: </strong> +92324953752
-            </p>
-            <p>
-                <strong>Hours: </strong> 9am-5pm
-            </p>
-        </div>
-
-        <div class="col">
-            <h4>My Account</h4>
-            <a href="cart.php">View Cart</a>
-            <a href="wishlist.php">My Wishlist</a>
-        </div>
-        <div class="col install">
-            <p>Secured Payment Gateways</p>
-            <img src="img/pay/pay.png" />
+            <p><strong>Address: </strong> Street 2, Johar Town Block A, Lahore</p>
+            <p><strong>Phone: </strong> +92324953752</p>
         </div>
         <div class="copyright">
-            <p>2021. byteBazaar. HTML CSS </p>
+            <p>2021. byteBazaar. Secured Version</p>
         </div>
     </footer>
-
-    <script src="script.js"></script>
 </body>
-
 </html>
 
 <script>

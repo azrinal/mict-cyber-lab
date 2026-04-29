@@ -1,8 +1,18 @@
 <?php
+// Set secure session cookie parameters
+session_set_cookie_params([
+    'lifetime' => 0,            // Cookie expires when browser closes
+    'path' => '/',
+    'domain' => '',             // Use current domain
+    'secure' => false,          // Set to TRUE if using HTTPS (Requirement 9)
+    'httponly' => true,         // Prevents JavaScript access (Mitigates XSS/Hijacking)
+    'samesite' => 'Strict'      // Prevents CSRF and session leaking
+]);
 session_start();
 
-if (empty($_SESSION['aid']))
-    $_SESSION['aid'] = -1;
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
 ?>
 
 <!DOCTYPE html>
